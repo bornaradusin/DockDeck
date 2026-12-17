@@ -99,7 +99,7 @@ jobs:
   ios:
     needs: check
     if: needs.check.outputs.release == 'true'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     env:
       VERSION: ${{ needs.check.outputs.version }}
