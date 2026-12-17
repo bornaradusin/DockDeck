@@ -134,9 +134,10 @@ jobs:
           path: DockDeck-*.ipa
 
   release:
-    # Released once the APK is built; the IPA goes with it when its build worked too
+    # Released only when both the APK and the IPA were built: otherwise nothing is released, and the
+    # next run builds this version again
     needs: [check, android, ios]
-    if: always() && needs.check.outputs.release == 'true' && needs.android.result == 'success'
+    if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.check.outputs.version }}
@@ -149,17 +150,12 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          IOS_RESULT: ${{ needs.ios.result }}
         run: |
           cd apps
           sha256sum DockDeck-* | tee SHA256SUMS.txt
           {
             if [ -f "../release-notes/$VERSION.md" ]; then cat "../release-notes/$VERSION.md"; echo; fi
             echo "Android: DockDeck-$VERSION.apk. iPhone and iPad: DockDeck-$VERSION.ipa, installed with AltStore, SideStore or Sideloadly."
-            if [ "$IOS_RESULT" != "success" ]; then
-              echo
-              echo "The iPhone build didn't work this time, so there's no .ipa in this release."
-            fi
           } > ../notes.md
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             gh release upload "v$VERSION" DockDeck-* SHA256SUMS.txt --clobber
