@@ -1,0 +1,169 @@
+# Builds DockDeck as an Android APK and an iPhone IPA and releases them on GitHub.
+#
+# - A push to main that changes the version in package.json: built and released as that version.
+# - Run by hand (Actions › Build › Run workflow): built and released again as package.json's version.
+# - Every push and pull request: type-checked, so a mistake shows before a release.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Bundle check
+        run: npx expo export --platform android --output-dir /tmp/bundle > /dev/null
+      - name: What to release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && ! gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "DockDeck $VERSION isn't released yet: building it."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret isn't set: an APK signed with a throwaway key can't update the app."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/dockdeck.jks"
+          echo "DOCKDECK_KEYSTORE=$RUNNER_TEMP/dockdeck.jks" >> "$GITHUB_ENV"
+      - name: Build the APK
+        env:
+          CI: 1
+          DOCKDECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          DOCKDECK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          DOCKDECK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          npx expo prebuild --platform android --clean --no-install
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/DockDeck-$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DockDeck-apk
+          path: DockDeck-*.apk
+
+  ios:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the IPA
+        env:
+          CI: 1
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          npx expo prebuild --platform ios --clean
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios" -quiet \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+          APP=$(ls -d "$RUNNER_TEMP/ios/Build/Products/Release-iphoneos/"*.app | head -1)
+          # An .ipa is the app in a Payload folder, zipped
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/DockDeck-$VERSION.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DockDeck-ipa
+          path: DockDeck-*.ipa
+
+  release:
+    # Released once the APK is built; the IPA goes with it when its build worked too
+    needs: [check, android, ios]
+    if: always() && needs.check.outputs.release == 'true' && needs.android.result == 'success'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: apps
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_RESULT: ${{ needs.ios.result }}
+        run: |
+          cd apps
+          sha256sum DockDeck-* | tee SHA256SUMS.txt
+          {
+            if [ -f "../release-notes/$VERSION.md" ]; then cat "../release-notes/$VERSION.md"; echo; fi
+            echo "Android: DockDeck-$VERSION.apk. iPhone and iPad: DockDeck-$VERSION.ipa, installed with AltStore, SideStore or Sideloadly."
+            if [ "$IOS_RESULT" != "success" ]; then
+              echo
+              echo "The iPhone build didn't work this time, so there's no .ipa in this release."
+            fi
+          } > ../notes.md
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" DockDeck-* SHA256SUMS.txt --clobber
+          else
+            gh release create "v$VERSION" DockDeck-* SHA256SUMS.txt --target "$GITHUB_SHA" \
+              --title "DockDeck $VERSION" --notes-file ../notes.md --latest
+          fi
