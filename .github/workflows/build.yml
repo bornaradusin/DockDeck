@@ -83,6 +83,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # Compiled C++ kept between builds (ccache), so only what changed is compiled again
       - name: Compiler cache
+        timeout-minutes: 3
         run: |
           sudo apt-get install -y -qq ccache > /dev/null
           # Off the PATH and given to every C++ build by its full path below: React Native's own build
@@ -148,8 +149,15 @@ jobs:
       - run: npm ci
       # Compiled C++ and Objective-C kept between builds (ccache), so only what changed is compiled again
       - name: Compiler cache
+        timeout-minutes: 3
+        continue-on-error: true
         run: |
-          brew install -q ccache
+          # ccache's own macOS build, pinned and checked (Homebrew could hang for an hour here).
+          # If this fails, the build goes on without the cache, only slower.
+          curl -fsSL --max-time 90 -o "$RUNNER_TEMP/ccache.tgz" https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz
+          echo "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72  $RUNNER_TEMP/ccache.tgz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/ccache.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/ccache-4.14.4-darwin" >> "$GITHUB_PATH"
           echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
@@ -173,7 +181,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios" -quiet \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
-          ccache -s | grep -iE 'hits|misses' || true
+          (ccache -s | grep -iE 'hits|misses') || true
           APP=$(ls -d "$RUNNER_TEMP/ios/Build/Products/Release-iphoneos/"*.app | head -1)
           # An .ipa is the app in a Payload folder, zipped
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
