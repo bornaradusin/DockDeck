@@ -158,7 +158,6 @@ jobs:
           echo "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72  $RUNNER_TEMP/ccache.tgz" | shasum -a 256 -c -
           tar -xzf "$RUNNER_TEMP/ccache.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/ccache-4.14.4-darwin" >> "$GITHUB_PATH"
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ccache
@@ -168,12 +167,13 @@ jobs:
         env:
           CI: 1
           USE_CCACHE: 1
-          CCACHE_BASEDIR: ${{ github.workspace }}
-          CCACHE_COMPILERCHECK: content
-          CCACHE_MAXSIZE: 2G
         run: |
           set -o pipefail
           xcodebuild -version
+          # Xcode runs the compiler without this job's environment, so CCACHE_* variables never reach
+          # it: the settings go in the config file React Native's ccache wrapper itself reads.
+          CONF="$PWD/node_modules/react-native/scripts/xcode/ccache.conf"
+          printf 'cache_dir = %s\nbase_dir = %s\ncompiler_check = content\nmax_size = 2G\n' "$RUNNER_TEMP/ccache" "$GITHUB_WORKSPACE" >> "$CONF"
           npx expo prebuild --platform ios --clean
           WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
           SCHEME=$(basename "$WORKSPACE" .xcworkspace)
@@ -181,7 +181,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios" -quiet \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
-          (ccache -s | grep -iE 'hits|misses') || true
+          (CCACHE_CONFIGPATH="$CONF" ccache -s | grep -iE 'cacheable|hits|misses|cache size') || true
           APP=$(ls -d "$RUNNER_TEMP/ios/Build/Products/Release-iphoneos/"*.app | head -1)
           # An .ipa is the app in a Payload folder, zipped
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
