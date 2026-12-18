@@ -64,6 +64,12 @@ export default function Home() {
       <Screen onRefresh={refresh} refreshing={envs.isRefetching}>
         {envs.isLoading && <Loading label="Connecting…" />}
         {envs.error && <ErrorBox error={envs.error} onRetry={refresh} />}
+        {several && (
+          <>
+            <SectionTitle title="All environments" action={<Button title="See all" small variant="ghost" onPress={() => router.navigate('/hosts')} />} />
+            <AllEnvironments hosts={fleet.data} loading={fleet.isLoading} />
+          </>
+        )}
         {everything && (
           <>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -213,12 +219,6 @@ export default function Home() {
           </>
         )}
 
-        {several && (
-          <>
-            <SectionTitle title="All environments" action={<Button title="See all" small variant="ghost" onPress={() => router.navigate('/hosts')} />} />
-            <AllEnvironments hosts={fleet.data} loading={fleet.isLoading} />
-          </>
-        )}
         <T size={12} faint style={{ textAlign: 'center', marginTop: 8 }}>
           {server.name} · Portainer {version.data?.Version ?? '…'}
           {snap ? ` · snapshot ${dateTime(snap.Time)}` : ''}
