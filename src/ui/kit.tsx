@@ -119,9 +119,12 @@ export function Card({
   onPress,
   onLongPress,
   delay = 0,
+  still,
 }: {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** No fade-in: for long lists, where rows appear as they scroll in. */
+  still?: boolean;
   onPress?: () => void;
   onLongPress?: () => void;
   delay?: number;
@@ -145,7 +148,7 @@ export function Card({
     </View>
   );
   return (
-    <Animated.View entering={FadeInDown.duration(260).delay(Math.min(delay, 400))}>
+    <Animated.View entering={still ? undefined : FadeInDown.duration(260).delay(Math.min(delay, 400))}>
       {onPress || onLongPress ? (
         <Pressable
           onPress={() => {
