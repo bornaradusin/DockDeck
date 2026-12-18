@@ -14,6 +14,8 @@ export default function Environments() {
   const activeId = useServers((s) => s.activeId);
   const envId = useServers((s) => s.environmentId);
   const q = useApi(['environments'], (api) => api.environments(), { needsEnv: false });
+  const several = (q.data?.length ?? 0) > 1;
+  const all = useServers((s) => s.all) && several;
   return (
     <Screen onRefresh={() => q.refetch()}>
       {servers.length > 1 && (
@@ -39,17 +41,31 @@ export default function Environments() {
       {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
       {q.data && (
         <Card style={{ paddingVertical: 4 }}>
+          {several && (
+            <Row
+              left={<IconTile icon="apps" tone={all ? 'accent' : 'neutral'} />}
+              title="All environments"
+              subtitle="Home, Containers and Stacks show everything at once"
+              right={all ? <Badge label="✓" tone="accent" /> : undefined}
+              onPress={() => {
+                useServers.getState().setAll(true);
+                success();
+                router.back();
+              }}
+            />
+          )}
           {q.data.map((e, i) => {
             const s = e.Snapshots?.[0];
             return (
               <Row
                 key={e.Id}
                 last={i === q.data!.length - 1}
-                left={<IconTile icon={isKubernetes(e) ? 'boat-outline' : s?.Swarm ? 'git-network' : 'cube'} tone={e.Id === envId ? 'accent' : 'neutral'} />}
+                left={<IconTile icon={isKubernetes(e) ? 'boat-outline' : s?.Swarm ? 'git-network' : 'cube'} tone={e.Id === envId && !all ? 'accent' : 'neutral'} />}
                 title={e.Name}
                 subtitle={`${kind(e.Type)}${s ? ` · ${s.RunningContainerCount} running · ${s.TotalCPU} CPU · ${bytes(s.TotalMemory)}` : ''}`}
-                right={<Badge label={e.Status === 1 ? 'Up' : 'Down'} tone={e.Status === 1 ? 'green' : 'red'} />}
+                right={<Badge label={e.Status === 1 ? (e.Id === envId && !all ? 'Up ✓' : 'Up') : 'Down'} tone={e.Status === 1 ? 'green' : 'red'} />}
                 onPress={() => {
+                  useServers.getState().setAll(false);
                   useServers.getState().setEnvironment(e.Id);
                   success();
                   router.back();

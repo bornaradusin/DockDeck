@@ -17,12 +17,15 @@ type Servers = {
   activeId: string | null;
   /** The environment (Portainer "endpoint") chosen on the active server. */
   environmentId: number | null;
+  /** Home, Containers and Stacks show every environment at once. */
+  all: boolean;
   load: () => Promise<void>;
   add: (server: Omit<Server, 'id'>, secret: string) => Promise<Server>;
   update: (server: Server, secret?: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   setActive: (id: string) => void;
   setEnvironment: (id: number | null) => void;
+  setAll: (all: boolean) => void;
 };
 
 const LIST = 'dockdeck.servers';
@@ -32,26 +35,27 @@ export async function serverSecret(id: string): Promise<string | null> {
   return SecureStore.getItemAsync(secretKey(id));
 }
 
-function persist(state: Pick<Servers, 'servers' | 'activeId' | 'environmentId'>) {
+function persist(state: Pick<Servers, 'servers' | 'activeId' | 'environmentId' | 'all'>) {
   SecureStore.setItemAsync(LIST, JSON.stringify(state)).catch(() => {});
 }
 
 export const useServers = create<Servers>((set, get) => {
   const save = () => {
-    const { servers, activeId, environmentId } = get();
-    persist({ servers, activeId, environmentId });
+    const { servers, activeId, environmentId, all } = get();
+    persist({ servers, activeId, environmentId, all });
   };
   return {
     loaded: false,
     servers: [],
     activeId: null,
     environmentId: null,
+    all: false,
     load: async () => {
       try {
         const raw = await SecureStore.getItemAsync(LIST);
         if (raw) {
-          const saved = JSON.parse(raw) as Pick<Servers, 'servers' | 'activeId' | 'environmentId'>;
-          set({ servers: saved.servers ?? [], activeId: saved.activeId ?? null, environmentId: saved.environmentId ?? null });
+          const saved = JSON.parse(raw) as Pick<Servers, 'servers' | 'activeId' | 'environmentId' | 'all'>;
+          set({ servers: saved.servers ?? [], activeId: saved.activeId ?? null, environmentId: saved.environmentId ?? null, all: saved.all ?? false });
         }
       } catch {}
       set({ loaded: true });
@@ -77,11 +81,15 @@ export const useServers = create<Servers>((set, get) => {
       save();
     },
     setActive: (activeId) => {
-      set({ activeId, environmentId: null });
+      set({ activeId, environmentId: null, all: false });
       save();
     },
     setEnvironment: (environmentId) => {
       set({ environmentId });
+      save();
+    },
+    setAll: (all) => {
+      set({ all });
       save();
     },
   };

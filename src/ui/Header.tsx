@@ -22,15 +22,22 @@ export function useEnvironments() {
       useServers.getState().setEnvironment(first.Id);
     }
   }, [q.data, envId]);
-  return { ...q, current: q.data?.find((e) => e.Id === envId) ?? null };
+  const all = useServers((s) => s.all);
+  return {
+    ...q,
+    current: q.data?.find((e) => e.Id === envId) ?? null,
+    /** All environments chosen, and there is more than one. */
+    showAll: all && (q.data?.length ?? 0) > 1,
+  };
 }
 
 /** A tab's big title, with the server and environment under it (tap to switch). */
-export function TabHeader({ title, right }: { title: string; right?: ReactNode }) {
+export function TabHeader({ title, right, all }: { title: string; right?: ReactNode; /** The tab can show every environment at once. */ all?: boolean }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const server = useActiveServer();
-  const { current } = useEnvironments();
+  const { current, showAll } = useEnvironments();
+  const everything = all && showAll;
   return (
     <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 18, paddingBottom: 6, backgroundColor: p.bg, gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -48,7 +55,7 @@ export function TabHeader({ title, right }: { title: string; right?: ReactNode }
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: current?.Status === 1 ? p.green : current ? p.red : p.textFaint }} />
         <T size={14} dim weight="500" lines={1}>
           {server?.name ?? 'No server'}
-          {current ? `  ·  ${current.Name}` : ''}
+          {everything ? '  ·  All environments' : current ? `  ·  ${current.Name}` : ''}
         </T>
         <Ionicons name="chevron-down" size={14} color={p.textDim} />
       </Pressable>

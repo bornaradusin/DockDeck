@@ -18,7 +18,8 @@ export default function Home() {
   const server = useActiveServer();
   const envs = useEnvironments();
   const env = envs.current;
-  const docker = !!env && !isKubernetes(env) && env.Status === 1;
+  const everything = envs.showAll;
+  const docker = !everything && !!env && !isKubernetes(env) && env.Status === 1;
   const info = useApi(['info'], (api, id) => api.info(id), { live: true, enabled: docker });
   const df = useApi(['df'], (api, id) => api.diskUsage(id), { enabled: docker, interval: 120000 });
   const containers = useApi(['containers'], (api, id) => api.containers(id), { live: true, enabled: docker });
@@ -26,6 +27,10 @@ export default function Home() {
   const usage = useUsage(containers.data, docker);
   const several = (envs.data?.length ?? 0) > 1;
   const fleet = useFleet(envs.data, several);
+  const ft = fleetTotals(fleet.data);
+  const allContainers = (fleet.data ?? []).flatMap((h) => h.containers.map((c) => ({ c, env: h.env })));
+  const allUnhealthy = allContainers.filter(({ c }) => /\(unhealthy\)/.test(c.Status));
+  const snaps = (envs.data ?? []).map((e) => e.Snapshots?.[0]).filter((s) => !!s);
 
   if (!server) return <Empty title="No server" message="Add your Portainer server in Settings." />;
 
@@ -50,11 +55,48 @@ export default function Home() {
 
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
-      <TabHeader title="Home" />
+      <TabHeader title="Home" all />
       <Screen onRefresh={refresh} refreshing={envs.isRefetching}>
         {envs.isLoading && <Loading label="Connecting…" />}
         {envs.error && <ErrorBox error={envs.error} onRetry={refresh} />}
-        {env && !docker && (
+        {everything && (
+          <>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              <Stat label="Running" value={fleet.data ? ft.running : '–'} icon="play-circle" tone="green" sub={fleet.data ? `of ${ft.total} containers` : undefined} />
+              <Stat
+                label={ft.unhealthy ? 'Unhealthy' : 'Stopped'}
+                value={fleet.data ? ft.unhealthy || ft.total - ft.running : '–'}
+                icon={ft.unhealthy ? 'warning' : 'stop-circle'}
+                tone={ft.unhealthy ? 'red' : ft.total - ft.running ? 'amber' : 'neutral'}
+                sub={ft.unhealthy ? `${ft.total - ft.running} stopped` : undefined}
+              />
+              <Stat label="Stacks" value={snaps.reduce((a, s) => a + s.StackCount, 0)} icon="layers" tone="accent" sub={`on ${envs.data?.length ?? 0} environments`} />
+              <Stat label="Images" value={snaps.reduce((a, s) => a + s.ImageCount, 0)} icon="albums" tone="blue" sub={`${snaps.reduce((a, s) => a + s.VolumeCount, 0)} volumes`} />
+            </View>
+            {allUnhealthy.length > 0 && (
+              <>
+                <SectionTitle title="Needs attention" />
+                <Card delay={160}>
+                  {allUnhealthy.map(({ c, env: e }, i) => (
+                    <Row
+                      key={`${e.Id}/${c.Id}`}
+                      last={i === allUnhealthy.length - 1}
+                      title={c.Names[0]?.replace(/^\//, '')}
+                      subtitle={`${e.Name} · ${c.Status}`}
+                      right={<Badge label="Unhealthy" tone="red" />}
+                      chevron
+                      onPress={() => {
+                        useServers.getState().setEnvironment(e.Id);
+                        router.push(`/container/${c.Id}`);
+                      }}
+                    />
+                  ))}
+                </Card>
+              </>
+            )}
+          </>
+        )}
+        {!everything && env && !docker && (
           <Card>
             <Row
               title={env.Name}
@@ -229,6 +271,7 @@ function AllEnvironments({ hosts, loading }: { hosts: Host[] | undefined; loadin
   const p = usePalette();
   const color = useLoadColor();
   const envId = useServers((s) => s.environmentId);
+  const all = useServers((s) => s.all);
   const t = fleetTotals(hosts);
   return (
     <Card delay={240} style={{ gap: 14 }}>
@@ -260,8 +303,16 @@ function AllEnvironments({ hosts, loading }: { hosts: Host[] | undefined; loadin
                       : 'Not reachable'
                     : `${Math.round(u.cpuOfHost)}% CPU · ${bytes(u.memory)} of ${bytes(h.memTotal)} · ${running} running`
                 }
-                right={h.env.Id === envId ? <Badge label="Shown" tone="accent" /> : h.problem ? <Badge label={h.problem === 'Kubernetes' ? 'Kubernetes' : 'Down'} tone={h.problem === 'Kubernetes' ? 'blue' : 'red'} /> : undefined}
-                onPress={h.problem ? undefined : () => (useServers.getState().setEnvironment(h.env.Id), success())}
+                right={h.env.Id === envId && !all ? <Badge label="Shown" tone="accent" /> : h.problem ? <Badge label={h.problem === 'Kubernetes' ? 'Kubernetes' : 'Down'} tone={h.problem === 'Kubernetes' ? 'blue' : 'red'} /> : undefined}
+                onPress={
+                  h.problem
+                    ? undefined
+                    : () => {
+                        useServers.getState().setAll(false);
+                        useServers.getState().setEnvironment(h.env.Id);
+                        success();
+                      }
+                }
               />
             );
           })}

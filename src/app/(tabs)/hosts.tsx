@@ -62,13 +62,15 @@ export default function Hosts() {
 
 function HostCard({ host: h, delay }: { host: Host; delay: number }) {
   const envId = useServers((s) => s.environmentId);
-  const current = h.env.Id === envId;
+  const all = useServers((s) => s.all);
+  const current = h.env.Id === envId && !all;
   const running = h.containers.filter((c) => c.State === 'running').length;
   const stopped = h.containers.length - running;
   const unhealthy = h.containers.filter((c) => /\(unhealthy\)/.test(c.Status)).length;
   const u = totalUsage(h.usage, h.cores, h.memTotal);
   const top = busiest(h.usage, h.containers, 1)[0];
   const open = () => {
+    useServers.getState().setAll(false);
     useServers.getState().setEnvironment(h.env.Id);
     success();
     router.navigate('/');

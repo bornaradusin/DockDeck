@@ -1,18 +1,23 @@
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, SectionList, View } from 'react-native';
+import { useFleet } from '../../api/fleet';
 import { useApi } from '../../api/hooks';
-import { useUsage } from '../../api/usage';
+import { useUsage, type UsageMap } from '../../api/usage';
 import { Ring } from '../../ui/Chart';
 import { bytes } from '../../lib/format';
 import { containerName } from '../../api/portainer';
 import { ContainerSummary } from '../../api/types';
 import { stateTone, useContainerActions } from '../../lib/containerActions';
-import { TabHeader } from '../../ui/Header';
+import { useServers } from '../../store/servers';
+import { TabHeader, useEnvironments } from '../../ui/Header';
 import { Badge, Card, Chips, Dot, Empty, ErrorBox, IconButton, Loading, SearchBar, T, usePullRefresh, useSheet } from '../../ui/kit';
 import { space, usePalette } from '../../ui/theme';
 
 type Filter = 'all' | 'running' | 'stopped' | 'unhealthy';
+
+/** A container and the environment it runs on. */
+type Item = ContainerSummary & { envId: number; envName: string; key: string };
 
 function ports(c: ContainerSummary): string {
   const seen = new Set<string>();
@@ -22,16 +27,37 @@ function ports(c: ContainerSummary): string {
 
 export default function Containers() {
   const p = usePalette();
-  const q = useApi(['containers'], (api, env) => api.containers(env), { live: true });
+  const envs = useEnvironments();
+  const everything = envs.showAll;
+  const current = envs.current;
+  const one = useApi(['containers'], (api, env) => api.containers(env), { live: true, enabled: !everything });
+  const fleet = useFleet(envs.data, everything);
+  const q = everything ? fleet : one;
   const pull = usePullRefresh(q.isRefetching, () => void q.refetch());
-  const usage = useUsage(q.data);
+  const oneUsage = useUsage(one.data, !everything);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [grouped, setGrouped] = useState(true);
   const { actions } = useContainerActions();
   const { open, sheet } = useSheet();
 
-  const list = useMemo(() => q.data ?? [], [q.data]);
+  const list: Item[] = useMemo(() => {
+    if (everything)
+      return (fleet.data ?? []).flatMap((h) => h.containers.map((c) => ({ ...c, envId: h.env.Id, envName: h.env.Name, key: `${h.env.Id}/${c.Id}` })));
+    const env = current;
+    return (one.data ?? []).map((c) => ({ ...c, envId: env?.Id ?? 0, envName: env?.Name ?? '', key: c.Id }));
+  }, [everything, fleet.data, one.data, current]);
+  const usage: UsageMap = useMemo(() => {
+    if (!everything) return oneUsage.data ?? {};
+    const out: UsageMap = {};
+    for (const h of fleet.data ?? []) for (const [id, u] of Object.entries(h.usage)) out[`${h.env.Id}/${id}`] = u;
+    return out;
+  }, [everything, oneUsage.data, fleet.data]);
+  // Opening a container from the full list shows its own environment from then on.
+  const pick = (c: Item) => {
+    if (everything) useServers.getState().setEnvironment(c.envId);
+  };
+  const usageOf = (c: Item) => usage[everything ? c.key : c.Id];
   const counts = {
     all: list.length,
     running: list.filter((c) => c.State === 'running').length,
@@ -46,21 +72,27 @@ export default function Containers() {
         filter === 'running' ? c.State === 'running' : filter === 'stopped' ? c.State !== 'running' : filter === 'unhealthy' ? /\(unhealthy\)/.test(c.Status) : true,
       )
       .filter((c) => !s || containerName(c).toLowerCase().includes(s) || c.Image.toLowerCase().includes(s))
-      .sort((a, b) => containerName(a).localeCompare(containerName(b)));
-    if (!grouped) return shown.length ? [{ title: '', data: shown }] : [];
-    const groups = new Map<string, ContainerSummary[]>();
+      .sort((a, b) => (everything ? a.envName.localeCompare(b.envName) : 0) || containerName(a).localeCompare(containerName(b)));
+    if (!grouped && !everything) return shown.length ? [{ title: '', data: shown }] : [];
+    // Grouped by stack; with every environment shown, by environment first.
+    const groups = new Map<string, { env: string; stack: string; data: Item[] }>();
     for (const c of shown) {
-      const key = c.Labels?.['com.docker.compose.project'] ?? c.Labels?.['com.docker.stack.namespace'] ?? '';
-      groups.set(key, [...(groups.get(key) ?? []), c]);
+      const stack = grouped ? (c.Labels?.['com.docker.compose.project'] ?? c.Labels?.['com.docker.stack.namespace'] ?? '') : '';
+      const env = everything ? c.envName : '';
+      const key = `${env}\u0000${stack}`;
+      const g = groups.get(key) ?? { env, stack, data: [] };
+      g.data.push(c);
+      groups.set(key, g);
     }
-    return [...groups.entries()]
-      .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)))
-      .map(([title, data]) => ({ title: title || 'Standalone', data }));
-  }, [list, search, filter, grouped]);
+    const standalone = grouped ? 'Standalone' : '';
+    return [...groups.values()]
+      .sort((a, b) => a.env.localeCompare(b.env) || (a.stack === '' ? 1 : b.stack === '' ? -1 : a.stack.localeCompare(b.stack)))
+      .map((g) => ({ title: [g.env, g.stack || standalone].filter(Boolean).join(' · '), data: g.data }));
+  }, [list, search, filter, grouped, everything]);
 
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
-      <TabHeader title="Containers" right={<IconButton icon={grouped ? 'list' : 'layers-outline'} onPress={() => setGrouped(!grouped)} />} />
+      <TabHeader title="Containers" all right={<IconButton icon={grouped ? 'list' : 'layers-outline'} onPress={() => setGrouped(!grouped)} />} />
       <View style={{ paddingHorizontal: space.lg, gap: 10, paddingBottom: 8 }}>
         <SearchBar value={search} onChange={setSearch} placeholder="Search name or image" />
         <Chips
@@ -81,11 +113,11 @@ export default function Containers() {
       ) : (
         <SectionList
           sections={sections}
-          keyExtractor={(c) => c.Id}
+          keyExtractor={(c) => c.key}
           contentContainerStyle={{ padding: space.lg, paddingTop: 4, paddingBottom: 120, gap: 10 }}
           stickySectionHeadersEnabled={false}
           refreshControl={<RefreshControl {...pull} tintColor={p.accent} />}
-          ListEmptyComponent={<Empty title="No containers" message={search || filter !== 'all' ? 'Nothing matches.' : 'This environment has none.'} />}
+          ListEmptyComponent={<Empty title="No containers" message={search || filter !== 'all' ? 'Nothing matches.' : everything ? 'No environment has any.' : 'This environment has none.'} />}
           renderSectionHeader={({ section }) =>
             section.title ? (
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10, marginBottom: 2, paddingHorizontal: 2 }}>
@@ -101,19 +133,19 @@ export default function Containers() {
           renderItem={({ item: c, index }) => {
             const tone = stateTone(c);
             const pt = ports(c);
-            const u = usage.data?.[c.Id];
+            const u = usageOf(c);
             return (
               <Card
                 delay={index * 25}
                 style={{ padding: 14, gap: 6 }}
-                onPress={() => router.push(`/container/${c.Id}`)}
-                onLongPress={() => open(containerName(c), actions(c), c.Image)}>
+                onPress={() => (pick(c), router.push(`/container/${c.Id}`))}
+                onLongPress={() => (pick(c), open(containerName(c), actions(c), c.Image))}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                   <Dot tone={tone} />
                   <T weight="700" size={16} lines={1} style={{ flex: 1 }}>
                     {containerName(c)}
                   </T>
-                  <IconButton icon="ellipsis-horizontal" color={p.textDim} onPress={() => open(containerName(c), actions(c), c.Image)} />
+                  <IconButton icon="ellipsis-horizontal" color={p.textDim} onPress={() => (pick(c), open(containerName(c), actions(c), c.Image))} />
                 </View>
                 <T size={13} dim lines={1} mono>
                   {c.Image}
