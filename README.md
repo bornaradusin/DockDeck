@@ -2,6 +2,16 @@
 
 Your [Portainer](https://www.portainer.io) servers on your phone: a fast, modern app for Android and iPhone that does what you'd open Portainer's web page for.
 
+<p align="center">
+  <img src="docs/screenshots/home.png" width="19%" alt="Home: containers running, unhealthy and stopped, stacks, images and the host" />
+  <img src="docs/screenshots/containers.png" width="19%" alt="Containers, grouped by stack" />
+  <img src="docs/screenshots/container.png" width="19%" alt="A container: start, stop, restart, recreate and its details" />
+  <img src="docs/screenshots/stats.png" width="19%" alt="A container's live CPU, memory and network" />
+  <img src="docs/screenshots/stacks.png" width="19%" alt="Stacks" />
+</p>
+
+No Portainer at hand? Tap **Try the demo** on the welcome screen: a made-up home lab on the phone, nothing sent anywhere. The pictures above are from it.
+
 ## What it does
 
 - **Home:** running, stopped and unhealthy containers at a glance, stacks, images, the host's CPU, memory and disk use, and every environment's state.
