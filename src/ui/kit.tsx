@@ -599,14 +599,31 @@ export function useSheet() {
   };
 }
 
-export function Stat({ label, value, icon, tone = 'accent', sub }: { label: string; value: string | number; icon: IconName; tone?: Tone; sub?: string }) {
+export function Stat({
+  label,
+  value,
+  icon,
+  tone = 'accent',
+  sub,
+  onPress,
+}: {
+  label: string;
+  value: string | number;
+  icon: IconName;
+  tone?: Tone;
+  sub?: string;
+  onPress?: () => void;
+}) {
   const p = usePalette();
   const [fg, bg] = toneColors(p, tone);
   return (
     <View style={{ flex: 1, minWidth: 140 }}>
-      <Card style={{ gap: 10, padding: 14 }}>
-        <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name={icon} size={18} color={fg} />
+      <Card style={{ gap: 10, padding: 14 }} onPress={onPress}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name={icon} size={18} color={fg} />
+          </View>
+          {onPress && <Ionicons name="chevron-forward" size={16} color={p.textFaint} />}
         </View>
         <View>
           <T size={24} weight="800">

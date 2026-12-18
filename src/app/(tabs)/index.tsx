@@ -13,6 +13,11 @@ import { Badge, Button, Card, Empty, ErrorBox, IconTile, Loading, Row, Screen, S
 import { usePalette } from '../../ui/theme';
 import { UsagePair, useLoadColor } from '../../ui/Usage';
 
+/** Opens another tab, with what to show there; `at` makes a second tap apply it again. */
+function go(tab: 'containers' | 'stacks' | 'resources', params: Record<string, string> = {}) {
+  router.navigate({ pathname: `/${tab}`, params: { ...params, at: String(Date.now()) } });
+}
+
 export default function Home() {
   const p = usePalette();
   const server = useActiveServer();
@@ -62,16 +67,17 @@ export default function Home() {
         {everything && (
           <>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-              <Stat label="Running" value={fleet.data ? ft.running : '–'} icon="play-circle" tone="green" sub={fleet.data ? `of ${ft.total} containers` : undefined} />
+              <Stat label="Running" onPress={() => go('containers', { filter: 'running' })} value={fleet.data ? ft.running : '–'} icon="play-circle" tone="green" sub={fleet.data ? `of ${ft.total} containers` : undefined} />
               <Stat
+                onPress={() => go('containers', { filter: ft.unhealthy ? 'unhealthy' : 'stopped' })}
                 label={ft.unhealthy ? 'Unhealthy' : 'Stopped'}
                 value={fleet.data ? ft.unhealthy || ft.total - ft.running : '–'}
                 icon={ft.unhealthy ? 'warning' : 'stop-circle'}
                 tone={ft.unhealthy ? 'red' : ft.total - ft.running ? 'amber' : 'neutral'}
                 sub={ft.unhealthy ? `${ft.total - ft.running} stopped` : undefined}
               />
-              <Stat label="Stacks" value={snaps.reduce((a, s) => a + s.StackCount, 0)} icon="layers" tone="accent" sub={`on ${envs.data?.length ?? 0} environments`} />
-              <Stat label="Images" value={snaps.reduce((a, s) => a + s.ImageCount, 0)} icon="albums" tone="blue" sub={`${snaps.reduce((a, s) => a + s.VolumeCount, 0)} volumes`} />
+              <Stat label="Stacks" onPress={() => go('stacks')} value={snaps.reduce((a, s) => a + s.StackCount, 0)} icon="layers" tone="accent" sub={`on ${envs.data?.length ?? 0} environments`} />
+              <Stat label="Images" onPress={() => go('resources', { kind: 'images' })} value={snaps.reduce((a, s) => a + s.ImageCount, 0)} icon="albums" tone="blue" sub={`${snaps.reduce((a, s) => a + s.VolumeCount, 0)} volumes`} />
             </View>
             {allUnhealthy.length > 0 && (
               <>
@@ -109,16 +115,17 @@ export default function Home() {
         {docker && (
           <>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-              <Stat label="Running" value={containers.data ? running : '–'} icon="play-circle" tone="green" sub={containers.data ? `of ${list.length} containers` : undefined} />
+              <Stat label="Running" onPress={() => go('containers', { filter: 'running' })} value={containers.data ? running : '–'} icon="play-circle" tone="green" sub={containers.data ? `of ${list.length} containers` : undefined} />
               <Stat
+                onPress={() => go('containers', { filter: unhealthy ? 'unhealthy' : 'stopped' })}
                 label={unhealthy ? 'Unhealthy' : 'Stopped'}
                 value={containers.data ? (unhealthy || stopped) : '–'}
                 icon={unhealthy ? 'warning' : 'stop-circle'}
                 tone={unhealthy ? 'red' : stopped ? 'amber' : 'neutral'}
                 sub={unhealthy ? `${stopped} stopped` : undefined}
               />
-              <Stat label="Stacks" value={snap?.StackCount ?? '–'} icon="layers" tone="accent" />
-              <Stat label="Images" value={info.data?.Images ?? snap?.ImageCount ?? '–'} icon="albums" tone="blue" sub={snap ? `${snap.VolumeCount} volumes` : undefined} />
+              <Stat label="Stacks" onPress={() => go('stacks')} value={snap?.StackCount ?? '–'} icon="layers" tone="accent" />
+              <Stat label="Images" onPress={() => go('resources', { kind: 'images' })} value={info.data?.Images ?? snap?.ImageCount ?? '–'} icon="albums" tone="blue" sub={snap ? `${snap.VolumeCount} volumes` : undefined} />
             </View>
 
             {info.data && (

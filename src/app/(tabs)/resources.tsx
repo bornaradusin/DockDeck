@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useAction, useApi } from '../../api/hooks';
@@ -14,6 +14,12 @@ const BUILTIN_NETWORKS = ['bridge', 'host', 'none', 'ingress', 'docker_gwbridge'
 export default function Resources() {
   const p = usePalette();
   const [kind, setKind] = useState<Kind>('images');
+  const params = useLocalSearchParams<{ kind?: Kind; at?: string }>();
+  const [seen, setSeen] = useState(params.at);
+  if (params.at !== seen) {
+    setSeen(params.at);
+    if (params.kind && ['images', 'volumes', 'networks'].includes(params.kind)) setKind(params.kind);
+  }
   const [search, setSearch] = useState('');
   const images = useApi(['images'], (api, env) => api.images(env), { live: kind === 'images', enabled: kind === 'images' });
   const volumes = useApi(['volumes'], (api, env) => api.volumes(env), { live: kind === 'volumes', enabled: kind === 'volumes' });

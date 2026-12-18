@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, SectionList, View } from 'react-native';
 import { useFleet } from '../../api/fleet';
@@ -37,6 +37,13 @@ export default function Containers() {
   const oneUsage = useUsage(one.data, !everything);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  // Home's tiles open this tab on running, stopped or unhealthy containers.
+  const params = useLocalSearchParams<{ filter?: Filter; at?: string }>();
+  const [seen, setSeen] = useState(params.at);
+  if (params.at !== seen) {
+    setSeen(params.at);
+    if (params.filter && ['all', 'running', 'stopped', 'unhealthy'].includes(params.filter)) setFilter(params.filter);
+  }
   const [grouped, setGrouped] = useState(true);
   const { actions } = useContainerActions();
   const { open, sheet } = useSheet();
