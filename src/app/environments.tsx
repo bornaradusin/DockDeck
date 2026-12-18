@@ -45,7 +45,7 @@ export default function Environments() {
             <Row
               left={<IconTile icon="apps" tone={all ? 'accent' : 'neutral'} />}
               title="All environments"
-              subtitle="Home, Containers and Stacks show everything at once"
+              subtitle="Home, Containers, Stacks and Resources show everything at once"
               right={all ? <Badge label="✓" tone="accent" /> : undefined}
               onPress={() => {
                 useServers.getState().setAll(true);

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { liveHost, useFleet } from '../../api/fleet';
+import { liveHost } from '../../api/fleet';
 import { useApi, useClient, useEnvId } from '../../api/hooks';
 import { Portainer } from '../../api/portainer';
 import type { ContainerSummary, Environment, ImageSummary, Network, Volume } from '../../api/types';
@@ -24,17 +24,25 @@ type Group = { env: Environment | null; items: Item[]; containers: ContainerSumm
 const fetchKind = (api: Portainer, env: number, kind: Kind): Promise<Item[]> =>
   kind === 'images' ? api.images(env) : kind === 'volumes' ? api.volumes(env) : api.networks(env);
 
-/** The images, volumes or networks of every environment that is up, a few environments at a time. */
+/** The images, volumes or networks of every environment that is up, with its containers to tell what is in use,
+ * a few environments at a time. */
 function useEverywhere(kind: Kind, envs: Environment[], enabled: boolean) {
   const api = useClient();
   const live = envs.filter(liveHost);
   return useQuery({
     queryKey: [api?.server.id, 'everywhere', kind, live.map((e) => e.Id).join(',')],
     queryFn: async () => {
-      const out: { env: Environment; items: Item[] }[] = [];
+      const out: Group[] = [];
       for (let i = 0; i < live.length; i += 3)
         out.push(
-          ...(await Promise.all(live.slice(i, i + 3).map(async (env) => ({ env, items: await fetchKind(api!, env.Id, kind).catch(() => [] as Item[]) })))),
+          ...(await Promise.all(live.slice(i, i + 3).map(async (env) => {
+              const [items, containers] = await Promise.all([
+                fetchKind(api!, env.Id, kind).catch(() => [] as Item[]),
+                api!.containers(env.Id).catch(() => [] as ContainerSummary[]),
+              ]);
+              return { env, items, containers };
+            }),
+          )),
         );
       return out;
     },
@@ -67,15 +75,12 @@ export default function Resources() {
   const one = useApi(['resources', kind], (a, env) => fetchKind(a, env, kind), { live: true, enabled: !everything });
   const oneContainers = useApi(['containers'], (a, env) => a.containers(env), { enabled: !everything });
   const all = useEverywhere(kind, envs.data ?? [], everything);
-  const fleet = useFleet(envs.data, everything);
   const q = everything ? all : one;
 
   const groups: Group[] = useMemo(() => {
     if (!everything) return one.data ? [{ env: null, items: one.data, containers: oneContainers.data ?? [] }] : [];
-    return (all.data ?? [])
-      .map((g) => ({ ...g, containers: fleet.data?.find((h) => h.env.Id === g.env.Id)?.containers ?? [] }))
-      .sort((a, b) => a.env.Name.localeCompare(b.env.Name));
-  }, [everything, one.data, oneContainers.data, all.data, fleet.data]);
+    return [...(all.data ?? [])].sort((a, b) => a.env!.Name.localeCompare(b.env!.Name));
+  }, [everything, one.data, oneContainers.data, all.data]);
 
   const s = search.trim().toLowerCase();
   const total = groups.reduce((a, g) => a + g.items.length, 0);
@@ -160,8 +165,8 @@ export default function Resources() {
         {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
         {q.data && (
           <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <T dim size={14}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <T dim size={14} style={{ flex: 1 }}>
                 {total} {kind}
                 {kind === 'images' ? ` · ${bytes(size)}` : ''}
                 {everything ? ` on ${groups.length} environments` : ''}
