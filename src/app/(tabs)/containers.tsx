@@ -23,9 +23,7 @@ function ports(c: ContainerSummary): string {
 export default function Containers() {
   const p = usePalette();
   const q = useApi(['containers'], (api, env) => api.containers(env), { live: true });
-  const info = useApi(['info'], (api, env) => api.info(env));
   const usage = useUsage(q.data);
-  const cores = info.data?.NCPU ?? 1;
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [grouped, setGrouped] = useState(true);
@@ -131,7 +129,7 @@ export default function Containers() {
                   {u && (
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       <View style={{ alignItems: 'center' }}>
-                        <Ring value={Math.min(100, u.cpu / cores)} size={40} stroke={4} label={`${Math.round(u.cpu)}`} labelSize={11} />
+                        <Ring value={Math.min(100, u.cpu)} size={40} stroke={4} label={`${Math.round(u.cpu)}`} labelSize={11} />
                         <T size={10} faint>
                           CPU %
                         </T>

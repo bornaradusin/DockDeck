@@ -230,7 +230,7 @@ function UsageCard({
               last={i === top.length - 1}
               title={c.name}
               subtitle={`${c.cpu.toFixed(1)}% CPU · ${bytes(c.memory)}`}
-              left={<Ring value={Math.min(100, c.cpu / Math.max(1, cores))} size={36} stroke={4} label="" />}
+              left={<Ring value={Math.min(100, c.cpu)} size={36} stroke={4} label="" />}
               chevron
               onPress={() => router.push(`/container/${c.id}`)}
             />
