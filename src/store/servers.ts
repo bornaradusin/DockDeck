@@ -7,7 +7,7 @@ export type Server = {
   id: string;
   name: string;
   url: string; // e.g. https://192.168.1.10:9443, no trailing slash
-  auth: 'apikey' | 'password';
+  auth: 'apikey' | 'password' | 'demo'; // demo: DockDeck's built-in demo server, no network at all
   username?: string;
 };
 

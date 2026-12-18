@@ -1,4 +1,5 @@
 import { Server, serverSecret } from '../store/servers';
+import { demoFetch } from './demo';
 import type {
   ContainerDetail,
   ContainerStats,
@@ -89,6 +90,11 @@ export class Portainer {
   }
 
   async request(path: string, opts: Options = {}, retried = false): Promise<Response> {
+    if (this.server.auth === 'demo') {
+      const res = await demoFetch(path, opts);
+      if (!res.ok) throw new ApiError(await errorText(res), res.status);
+      return res;
+    }
     const secret = await this.secret();
     const headers: Record<string, string> = { ...(await authHeaders(this.server, secret)) };
     let body: string | undefined;

@@ -1,6 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
+import { DEMO_URL, resetDemo } from '../api/demo';
+import { useServers } from '../store/servers';
 import { View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +15,16 @@ const features: { icon: IconName; title: string; text: string }[] = [
   { icon: 'albums', title: 'Images, volumes, networks', text: 'Pull, prune and tidy up' },
   { icon: 'notifications', title: 'Alerts', text: 'Know when a container stops' },
 ];
+
+/** Adds DockDeck's demo server (a made-up home lab, nothing leaves the phone) and opens it. */
+export async function startDemo() {
+  const servers = useServers.getState();
+  resetDemo();
+  const existing = servers.servers.find((s) => s.auth === 'demo');
+  if (existing) servers.setActive(existing.id);
+  else await servers.add({ name: 'Demo home lab', url: DEMO_URL, auth: 'demo' }, 'demo');
+  router.replace('/(tabs)');
+}
 
 export default function Welcome() {
   const p = usePalette();
@@ -50,6 +62,7 @@ export default function Welcome() {
       </View>
       <Animated.View entering={FadeInUp.delay(500)} style={{ padding: 24, paddingBottom: insets.bottom + 24, gap: 10 }}>
         <Button title="Add your Portainer server" icon="add-circle" onPress={() => router.push('/server')} />
+        <Button title="Try the demo" icon="play-circle" variant="soft" onPress={startDemo} />
         <T size={12} faint style={{ textAlign: 'center' }}>
           Your login stays on this phone, in its secure storage.
         </T>

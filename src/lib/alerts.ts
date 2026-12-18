@@ -27,6 +27,7 @@ export async function checkServers(): Promise<number> {
   const now: Seen = {};
   const news: { title: string; body: string }[] = [];
   for (const server of servers) {
+    if (server.auth === 'demo') continue;
     const api = new Portainer(server);
     let envs;
     try {

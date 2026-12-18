@@ -49,6 +49,18 @@ export default function ServerScreen() {
     router.replace(useServers.getState().servers.length ? '/(tabs)' : '/welcome');
   };
 
+  if (existing?.auth === 'demo') {
+    return (
+      <Screen>
+        <Card style={{ gap: 8 }}>
+          <T weight="700">{existing.name}</T>
+          <T dim>DockDeck’s demo: a made-up home lab on this phone, to try the app with. Nothing you do here reaches a real server, and it starts fresh each time the app opens.</T>
+        </Card>
+        <Button title="Remove the demo" icon="trash" tone="red" variant="soft" onPress={remove} />
+      </Screen>
+    );
+  }
+
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen>
