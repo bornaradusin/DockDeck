@@ -15,7 +15,7 @@ export default function Resources() {
   const p = usePalette();
   const [kind, setKind] = useState<Kind>('images');
   const params = useLocalSearchParams<{ kind?: Kind; at?: string }>();
-  const [seen, setSeen] = useState(params.at);
+  const [seen, setSeen] = useState<string | undefined>(undefined);
   if (params.at !== seen) {
     setSeen(params.at);
     if (params.kind && ['images', 'volumes', 'networks'].includes(params.kind)) setKind(params.kind);

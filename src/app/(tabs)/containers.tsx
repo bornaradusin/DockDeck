@@ -39,7 +39,7 @@ export default function Containers() {
   const [filter, setFilter] = useState<Filter>('all');
   // Home's tiles open this tab on running, stopped or unhealthy containers.
   const params = useLocalSearchParams<{ filter?: Filter; at?: string }>();
-  const [seen, setSeen] = useState(params.at);
+  const [seen, setSeen] = useState<string | undefined>(undefined);
   if (params.at !== seen) {
     setSeen(params.at);
     if (params.filter && ['all', 'running', 'stopped', 'unhealthy'].includes(params.filter)) setFilter(params.filter);
