@@ -48,7 +48,9 @@ function useEverywhere(kind: Kind, envs: Environment[], enabled: boolean) {
     },
     enabled: !!api && enabled && live.length > 0,
     refetchInterval: 30000,
-    placeholderData: (prev) => prev,
+    // Keep showing the list while environments come and go, but never one kind's list as another's:
+    // images have no Name, and sorting them as volumes threw.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === kind ? prev : undefined),
   });
 }
 

@@ -24,7 +24,7 @@ export default function Hosts() {
 
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
-      <TabHeader title="Hosts" />
+      <TabHeader title="Hosts" all />
       <Screen onRefresh={refresh} refreshing={fleet.isRefetching}>
         {envs.isLoading && <Loading label="Connecting…" />}
         {envs.error && <ErrorBox error={envs.error} onRetry={refresh} />}

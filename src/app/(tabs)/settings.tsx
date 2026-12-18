@@ -39,7 +39,7 @@ export default function Settings() {
 
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
-      <TabHeader title="Settings" />
+      <TabHeader title="Settings" all />
       <Screen>
         <SectionTitle title="Servers" />
         <Card style={{ paddingVertical: 4 }}>
