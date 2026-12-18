@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Release it (unticked: a test APK only, as a download on the run)
+        description: "Release it (unticked: a test APK only, as a download on the run)"
         type: boolean
         default: true
 
