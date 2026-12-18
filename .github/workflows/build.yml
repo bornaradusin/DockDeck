@@ -80,6 +80,22 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      # Compiled C++ kept between builds (ccache), so only what changed is compiled again
+      - name: Compiler cache
+        run: |
+          sudo apt-get install -y -qq ccache > /dev/null
+          # Off the PATH and given to every C++ build by its full path below: React Native's own build
+          # would otherwise add it a second time to the files it compiles itself
+          mkdir -p "$RUNNER_TEMP/ccache-bin"
+          sudo mv "$(command -v ccache)" "$RUNNER_TEMP/ccache-bin/ccache"
+          echo "CCACHE=$RUNNER_TEMP/ccache-bin/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-android-${{ github.run_id }}
+          restore-keys: ccache-android-
       - run: npm ci
       - name: Signing key
         env:
@@ -94,14 +110,22 @@ jobs:
       - name: Build the APK
         env:
           CI: 1
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_COMPILERCHECK: content
+          CCACHE_MAXSIZE: 2G
           DOCKDECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DOCKDECK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           DOCKDECK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RELEASE: ${{ needs.check.outputs.release }}
         run: |
+          export CMAKE_C_COMPILER_LAUNCHER="$CCACHE" CMAKE_CXX_COMPILER_LAUNCHER="$CCACHE"
           npx expo prebuild --platform android --clean --no-install
+          # A test APK is for 64-bit phones only (every phone of the last several years), which halves the compiling
+          if [ "$RELEASE" = "true" ]; then ARCHITECTURES=arm64-v8a,armeabi-v7a; else ARCHITECTURES=arm64-v8a; fi
           cd android
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          ./gradlew --no-daemon --build-cache assembleRelease -PreactNativeArchitectures="$ARCHITECTURES"
+          "$CCACHE" -s | grep -iE 'hits|misses' || true
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/DockDeck-$VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
@@ -122,9 +146,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Compiled C++ and Objective-C kept between builds (ccache), so only what changed is compiled again
+      - name: Compiler cache
+        run: |
+          brew install -q ccache
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-ios-${{ github.run_id }}
+          restore-keys: ccache-ios-
       - name: Build the IPA
         env:
           CI: 1
+          USE_CCACHE: 1
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_COMPILERCHECK: content
+          CCACHE_MAXSIZE: 2G
         run: |
           set -o pipefail
           xcodebuild -version
@@ -135,6 +173,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios" -quiet \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
+          ccache -s | grep -iE 'hits|misses' || true
           APP=$(ls -d "$RUNNER_TEMP/ios/Build/Products/Release-iphoneos/"*.app | head -1)
           # An .ipa is the app in a Payload folder, zipped
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
