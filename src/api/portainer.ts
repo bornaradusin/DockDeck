@@ -35,8 +35,14 @@ export function normalizeUrl(input: string): string {
   return url.replace(/\/+$/, '');
 }
 
+// No cookies, ever: Portainer answers a login with a browser cookie too, and a request that
+// carries it is held to the browser's anti-forgery checks, which refuse the app ("Forbidden -
+// referer not supplied"). DockDeck sends its own login with every request, so it needs none.
+const NO_COOKIES = { credentials: 'omit' } as const;
+
 async function login(server: Server, password: string): Promise<string> {
   const res = await fetch(`${server.url}/api/auth`, {
+    ...NO_COOKIES,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ Username: server.username ?? '', Password: password }),
@@ -113,6 +119,7 @@ export class Portainer {
     let res: Response;
     try {
       res = await fetch(`${this.server.url}${path}${qs ? `?${qs}` : ''}`, {
+        ...NO_COOKIES,
         method: opts.method ?? 'GET',
         headers,
         body,
