@@ -9,7 +9,7 @@ import { containerName } from '../../api/portainer';
 import { ContainerSummary } from '../../api/types';
 import { stateTone, useContainerActions } from '../../lib/containerActions';
 import { TabHeader } from '../../ui/Header';
-import { Badge, Card, Chips, Dot, Empty, ErrorBox, IconButton, Loading, SearchBar, T, useSheet } from '../../ui/kit';
+import { Badge, Card, Chips, Dot, Empty, ErrorBox, IconButton, Loading, SearchBar, T, usePullRefresh, useSheet } from '../../ui/kit';
 import { space, usePalette } from '../../ui/theme';
 
 type Filter = 'all' | 'running' | 'stopped' | 'unhealthy';
@@ -23,6 +23,7 @@ function ports(c: ContainerSummary): string {
 export default function Containers() {
   const p = usePalette();
   const q = useApi(['containers'], (api, env) => api.containers(env), { live: true });
+  const pull = usePullRefresh(q.isRefetching, () => void q.refetch());
   const usage = useUsage(q.data);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -83,7 +84,7 @@ export default function Containers() {
           keyExtractor={(c) => c.Id}
           contentContainerStyle={{ padding: space.lg, paddingTop: 4, paddingBottom: 120, gap: 10 }}
           stickySectionHeadersEnabled={false}
-          refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={p.accent} />}
+          refreshControl={<RefreshControl {...pull} tintColor={p.accent} />}
           ListEmptyComponent={<Empty title="No containers" message={search || filter !== 'all' ? 'Nothing matches.' : 'This environment has none.'} />}
           renderSectionHeader={({ section }) =>
             section.title ? (

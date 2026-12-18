@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -60,6 +60,31 @@ export function T({
   );
 }
 
+/** Pull to refresh: the spinner shows for the user's own pull, until that refresh is done, and
+ * not for the refreshes the screens make by themselves every few seconds. */
+export function usePullRefresh(refreshing: boolean, onRefresh?: () => void) {
+  const [pulled, setPulled] = useState(false);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!pulled) return;
+    if (refreshing) {
+      started.current = true;
+      return;
+    }
+    // Done, or the refresh never started (nothing to fetch): let the spinner go.
+    const t = setTimeout(() => setPulled(false), started.current ? 0 : 600);
+    return () => clearTimeout(t);
+  }, [pulled, refreshing]);
+  return {
+    refreshing: pulled,
+    onRefresh: () => {
+      started.current = false;
+      setPulled(true);
+      onRefresh?.();
+    },
+  };
+}
+
 export function Screen({
   children,
   onRefresh,
@@ -74,6 +99,7 @@ export function Screen({
   scroll?: boolean;
 }) {
   const p = usePalette();
+  const pull = usePullRefresh(refreshing, onRefresh);
   if (!scroll) return <View style={{ flex: 1, backgroundColor: p.bg }}>{children}</View>;
   return (
     <ScrollView
@@ -81,7 +107,7 @@ export function Screen({
       contentContainerStyle={padded ? { padding: space.lg, paddingBottom: 120, gap: space.md } : { paddingBottom: 120 }}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
-      refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={p.accent} /> : undefined}>
+      refreshControl={onRefresh ? <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={p.accent} /> : undefined}>
       {children}
     </ScrollView>
   );
