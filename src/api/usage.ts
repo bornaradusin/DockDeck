@@ -1,7 +1,7 @@
 // Every running container's CPU and memory at once, for the usage circles. Docker answers this
 // one container at a time, so the containers are asked a few at a time and the answers summed.
 import { useApi } from './hooks';
-import { containerName, cpuPercent, memoryUsed } from './portainer';
+import { containerName, cpuPercent, memoryUsed, Portainer } from './portainer';
 import type { ContainerSummary } from './types';
 
 export type Usage = {
@@ -31,21 +31,25 @@ async function inBatches<T, R>(items: T[], size: number, fn: (item: T) => Promis
   return out;
 }
 
+/** Measures the running containers of one environment, a few at a time. */
+export async function measure(api: Portainer, env: number, containers: ContainerSummary[]): Promise<UsageMap> {
+  const running = containers.filter((c) => c.State === 'running');
+  const stats = await inBatches(running, 6, (c) => api.stats(env, c.Id));
+  const map: UsageMap = {};
+  running.forEach((c, i) => {
+    const s = stats[i];
+    if (s) map[c.Id] = { cpu: cpuPercent(s), memory: memoryUsed(s), limit: s.memory_stats.limit ?? 0 };
+  });
+  return map;
+}
+
 /** The running containers' usage, refreshed every 10 seconds (slower with very many containers). */
 export function useUsage(containers: ContainerSummary[] | undefined, enabled = true) {
   const running = (containers ?? []).filter((c) => c.State === 'running');
   const ids = running.map((c) => c.Id).sort();
   return useApi(
     ['usage', ids.join(',')],
-    async (api, env) => {
-      const stats = await inBatches(running, 6, (c) => api.stats(env, c.Id));
-      const map: UsageMap = {};
-      running.forEach((c, i) => {
-        const s = stats[i];
-        if (s) map[c.Id] = { cpu: cpuPercent(s), memory: memoryUsed(s), limit: s.memory_stats.limit ?? 0 };
-      });
-      return map;
-    },
+    (api, env) => measure(api, env, running),
     { enabled: enabled && running.length > 0, interval: Math.max(10000, running.length * 400) },
   );
 }

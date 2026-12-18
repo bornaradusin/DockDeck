@@ -1,14 +1,17 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
 import { useApi } from '../../api/hooks';
+import { fleetTotals, useFleet, type Host } from '../../api/fleet';
 import { busiest, totalUsage, useUsage } from '../../api/usage';
 import { isKubernetes } from '../../api/types';
 import { bytes, dateTime } from '../../lib/format';
-import { useActiveServer } from '../../store/servers';
+import { success } from '../../lib/feedback';
+import { useActiveServer, useServers } from '../../store/servers';
 import { Ring } from '../../ui/Chart';
 import { TabHeader, useEnvironments } from '../../ui/Header';
 import { Badge, Button, Card, Empty, ErrorBox, IconTile, Loading, Row, Screen, SectionTitle, Stat, T } from '../../ui/kit';
 import { usePalette } from '../../ui/theme';
+import { UsagePair, useLoadColor } from '../../ui/Usage';
 
 export default function Home() {
   const p = usePalette();
@@ -21,6 +24,8 @@ export default function Home() {
   const containers = useApi(['containers'], (api, id) => api.containers(id), { live: true, enabled: docker });
   const version = useApi(['status'], (api) => api.status(), { needsEnv: false });
   const usage = useUsage(containers.data, docker);
+  const several = (envs.data?.length ?? 0) > 1;
+  const fleet = useFleet(envs.data, several);
 
   if (!server) return <Empty title="No server" message="Add your Portainer server in Settings." />;
 
@@ -29,6 +34,7 @@ export default function Home() {
     info.refetch();
     df.refetch();
     containers.refetch();
+    if (several) fleet.refetch();
   };
   const list = containers.data ?? [];
   const running = list.filter((c) => c.State === 'running').length;
@@ -158,24 +164,10 @@ export default function Home() {
           </>
         )}
 
-        {(envs.data?.length ?? 0) > 1 && (
+        {several && (
           <>
-            <SectionTitle title="Environments" action={<Button title="Switch" small variant="ghost" onPress={() => router.push('/environments')} />} />
-            <Card delay={240}>
-              {envs.data!.map((e, i, all) => {
-                const s = e.Snapshots?.[0];
-                return (
-                  <Row
-                    key={e.Id}
-                    last={i === all.length - 1}
-                    title={e.Name}
-                    subtitle={s ? `${s.RunningContainerCount} running · ${s.StoppedContainerCount} stopped · ${bytes(s.TotalMemory)}` : isKubernetes(e) ? 'Kubernetes' : e.URL}
-                    right={<Badge label={e.Status === 1 ? 'Up' : 'Down'} tone={e.Status === 1 ? 'green' : 'red'} />}
-                    onPress={() => router.push('/environments')}
-                  />
-                );
-              })}
-            </Card>
+            <SectionTitle title="All environments" action={<Button title="See all" small variant="ghost" onPress={() => router.navigate('/hosts')} />} />
+            <AllEnvironments hosts={fleet.data} loading={fleet.isLoading} />
           </>
         )}
         <T size={12} faint style={{ textAlign: 'center', marginTop: 8 }}>
@@ -201,27 +193,18 @@ function UsageCard({
   memTotal: number;
   top: ReturnType<typeof busiest>;
 }) {
-  const p = usePalette();
   const t = totalUsage(usage, cores, memTotal);
-  const tone = (v: number) => (v >= 90 ? p.red : v >= 70 ? p.amber : undefined);
   return (
     <Card delay={140} style={{ gap: 16 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
-        <View style={{ alignItems: 'center', gap: 8 }}>
-          <Ring value={usage ? t.cpuOfHost : 0} size={96} stroke={10} color={tone(t.cpuOfHost) ?? p.accent} label={usage ? `${Math.round(t.cpuOfHost)}%` : '…'} labelSize={20} />
-          <T weight="700">CPU</T>
-          <T size={12} dim>
-            {usage ? `${t.coresUsed.toFixed(1)} of ${cores} cores` : loading ? 'Measuring…' : '–'}
-          </T>
-        </View>
-        <View style={{ alignItems: 'center', gap: 8 }}>
-          <Ring value={usage ? t.memoryOfHost : 0} size={96} stroke={10} color={tone(t.memoryOfHost) ?? p.green} label={usage ? `${Math.round(t.memoryOfHost)}%` : '…'} labelSize={20} />
-          <T weight="700">Memory</T>
-          <T size={12} dim>
-            {usage ? `${bytes(t.memory)} of ${bytes(memTotal)}` : loading ? 'Measuring…' : '–'}
-          </T>
-        </View>
-      </View>
+      <UsagePair
+        cpu={t.cpuOfHost}
+        coresUsed={t.coresUsed}
+        cores={cores}
+        memory={t.memoryOfHost}
+        memoryUsed={t.memory}
+        memTotal={memTotal}
+        waiting={usage ? undefined : loading ? 'Measuring…' : '–'}
+      />
       {top.length > 0 && (
         <View>
           {top.map((c, i) => (
@@ -235,6 +218,53 @@ function UsageCard({
               onPress={() => router.push(`/container/${c.id}`)}
             />
           ))}
+        </View>
+      )}
+    </Card>
+  );
+}
+
+/** Every environment's usage added up, then a line for each: tap one to show it in the other tabs. */
+function AllEnvironments({ hosts, loading }: { hosts: Host[] | undefined; loading: boolean }) {
+  const p = usePalette();
+  const color = useLoadColor();
+  const envId = useServers((s) => s.environmentId);
+  const t = fleetTotals(hosts);
+  return (
+    <Card delay={240} style={{ gap: 14 }}>
+      <UsagePair
+        cpu={t.cpuOfHost}
+        coresUsed={t.coresUsed}
+        cores={t.cores}
+        memory={t.memoryOfHost}
+        memoryUsed={t.memory}
+        memTotal={t.memTotal}
+        size={80}
+        waiting={hosts ? undefined : loading ? 'Measuring…' : '–'}
+      />
+      {hosts && (
+        <View>
+          {hosts.map((h, i) => {
+            const u = totalUsage(h.usage, h.cores, h.memTotal);
+            const running = h.containers.filter((c) => c.State === 'running').length;
+            return (
+              <Row
+                key={h.env.Id}
+                last={i === hosts.length - 1}
+                left={h.problem ? <IconTile icon="server" tone="neutral" size={36} /> : <Ring value={u.cpuOfHost} size={36} stroke={4} color={color(u.cpuOfHost, p.accent)} label="" />}
+                title={h.env.Name}
+                subtitle={
+                  h.problem
+                    ? h.problem === 'Kubernetes' || h.problem === 'Down'
+                      ? h.problem
+                      : 'Not reachable'
+                    : `${Math.round(u.cpuOfHost)}% CPU · ${bytes(u.memory)} of ${bytes(h.memTotal)} · ${running} running`
+                }
+                right={h.env.Id === envId ? <Badge label="Shown" tone="accent" /> : h.problem ? <Badge label={h.problem === 'Kubernetes' ? 'Kubernetes' : 'Down'} tone={h.problem === 'Kubernetes' ? 'blue' : 'red'} /> : undefined}
+                onPress={h.problem ? undefined : () => (useServers.getState().setEnvironment(h.env.Id), success())}
+              />
+            );
+          })}
         </View>
       )}
     </Card>

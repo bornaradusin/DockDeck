@@ -68,9 +68,17 @@ const specs: Spec[] = [
   { name: 'watchtower', image: 'containrrr/watchtower:1.7.1', state: 'exited', up: 0, cpu: 0, mem: 0, log: ['level=info msg="Session done" Failed=0 Scanned=17 Updated=2', 'level=info msg="Waiting for the notification goroutine to finish"'] },
 ];
 
+// The second machine in the demo: a small Raspberry Pi with its own few containers.
+const piSpecs: Spec[] = [
+  { name: 'restic-backup', image: 'mazzolino/restic:1.8', stack: 'backup', up: 210, cpu: 6.5, mem: 180, mounts: [['/srv/backup', '/data']], log: ['Checking configured repository', 'snapshot 3f9a21c7 saved', 'Files: 214 new, 1832 changed, 412907 unmodified', 'Backup done in 0:04:12'] },
+  { name: 'syncthing', image: 'syncthing/syncthing:2.0', stack: 'backup', health: 'healthy', up: 210, ports: [[8384, 8384]], cpu: 2.1, mem: 96, mounts: [['/srv/sync', '/var/syncthing']], log: ['INFO: Completed initial scan of sendreceive folder "Photos"', 'INFO: Established secure connection to laptop at 192.168.1.31:22000'] },
+  { name: 'pihole', image: 'pihole/pihole:2025.11.0', up: 610, ports: [[53, 53], [8080, 80]], cpu: 0.8, mem: 124, log: ['INFO: FTL started', 'INFO: Blocking status is enabled', 'INFO: Gravity database updated: 181,402 domains'] },
+];
+const PI = { cores: 4, memory: 8 * GB };
+
 type Live = Spec & { id: string; state: 'running' | 'exited' | 'paused'; started: number };
 
-let lab: { containers: Live[]; stacks: Stack[]; volumes: Volume[]; networks: Network[]; images: ImageSummary[] } | null = null;
+let lab: { containers: Live[]; pi: Live[]; stacks: Stack[]; volumes: Volume[]; networks: Network[]; images: ImageSummary[] } | null = null;
 
 function build() {
   const containers: Live[] = specs.map((s) => ({ ...s, id: hex(s.name), state: s.state ?? 'running', started: hours(s.up || 30) }));
@@ -137,7 +145,8 @@ function build() {
   }));
   images.push({ Id: `sha256:${hex('old-jellyfin')}`, RepoTags: ['jellyfin/jellyfin:10.11.3'], RepoDigests: [], Created: hours(24 * 30), Size: 1510 * MB, Containers: 0 });
   images.push({ Id: `sha256:${hex('dangling')}`, RepoTags: null, RepoDigests: [], Created: hours(24 * 41), Size: 96 * MB, Containers: 0 });
-  return { containers, stacks, volumes, networks, images };
+  const pi: Live[] = piSpecs.map((s) => ({ ...s, id: hex(s.name), state: s.state ?? 'running', started: hours(s.up) }));
+  return { containers, pi, stacks, volumes, networks, images };
 }
 
 function stackFor(volume: string) {
@@ -234,13 +243,13 @@ function detail(c: Live): ContainerDetail {
 // Running totals so CPU and network read as live from one reading to the next.
 const counters = new Map<string, { cpu: number; sys: number; rx: number; tx: number }>();
 
-function stats(c: Live): ContainerStats {
+function stats(c: Live, host = { cores: 8, memory: 32 * GB }): ContainerStats {
   const wave = Math.sin(Date.now() / 9000 + c.name.length) * 0.35 + (Math.random() - 0.5) * 0.3 + 1;
   const pct = Math.max(0.05, c.cpu * wave);
   const prev = counters.get(c.id) ?? { cpu: 5e11, sys: 9e13, rx: 4e9, tx: 1.2e9 };
   const sysDelta = 1e10;
   const next = {
-    cpu: prev.cpu + (pct / 100) * sysDelta / 8,
+    cpu: prev.cpu + (pct / 100) * sysDelta / host.cores,
     sys: prev.sys + sysDelta,
     rx: prev.rx + Math.round((c.cpu * 60000 + 4000) * wave),
     tx: prev.tx + Math.round((c.cpu * 21000 + 2000) * wave),
@@ -248,9 +257,9 @@ function stats(c: Live): ContainerStats {
   counters.set(c.id, next);
   return {
     read: new Date().toISOString(),
-    cpu_stats: { cpu_usage: { total_usage: next.cpu }, system_cpu_usage: next.sys, online_cpus: 8 },
+    cpu_stats: { cpu_usage: { total_usage: next.cpu }, system_cpu_usage: next.sys, online_cpus: host.cores },
     precpu_stats: { cpu_usage: { total_usage: prev.cpu }, system_cpu_usage: prev.sys },
-    memory_stats: { usage: Math.round(c.mem * MB * (0.97 + Math.random() * 0.06)), limit: c.name === 'jellyfin' ? 4 * GB : 32 * GB, stats: { inactive_file: 4 * MB } },
+    memory_stats: { usage: Math.round(c.mem * MB * (0.97 + Math.random() * 0.06)), limit: c.name === 'jellyfin' ? 4 * GB : host.memory, stats: { inactive_file: 4 * MB } },
     networks: { eth0: { rx_bytes: next.rx, tx_bytes: next.tx } },
     blkio_stats: { io_service_bytes_recursive: [{ op: 'read', value: 210 * MB }, { op: 'write', value: 88 * MB }] },
     pids_stats: { current: Math.max(3, Math.round(c.mem / 20)) },
@@ -303,7 +312,7 @@ const environments = (): Environment[] => {
       Type: 2,
       URL: 'tcp://192.168.1.20:9001',
       Status: 1,
-      Snapshots: [{ Time: now(), DockerVersion: '28.5.1', Swarm: false, TotalCPU: 4, TotalMemory: 8 * GB, RunningContainerCount: 3, StoppedContainerCount: 0, HealthyContainerCount: 1, UnhealthyContainerCount: 0, VolumeCount: 4, ImageCount: 3, ServiceCount: 0, StackCount: 1 }],
+      Snapshots: [{ Time: now(), DockerVersion: '28.5.1', Swarm: false, TotalCPU: PI.cores, TotalMemory: PI.memory, RunningContainerCount: state().pi.length, StoppedContainerCount: 0, HealthyContainerCount: 1, UnhealthyContainerCount: 0, VolumeCount: 4, ImageCount: 3, ServiceCount: 0, StackCount: 1 }],
     },
   ];
 };
@@ -402,8 +411,16 @@ function route(path: string, opts: Opts): unknown {
 
   if (!(m = /^\/api\/(?:endpoints|docker)\/(\d+)(?:\/docker)?(\/.*)$/.exec(path))) throw new NotFound(`Not in the demo: ${path}`);
   const d = m[2];
+  if (Number(m[1]) === 2) {
+    // The Pi: its own containers for the lists and usage; anything else is shared with homelab.
+    if (d === '/info') return { Name: 'backup-pi', ServerVersion: '28.5.1', OperatingSystem: 'Debian GNU/Linux 13 (trixie)', KernelVersion: '6.12.47-v8+', Architecture: 'aarch64', NCPU: PI.cores, MemTotal: PI.memory, Containers: s.pi.length, ContainersRunning: s.pi.length, ContainersPaused: 0, ContainersStopped: 0, Images: s.pi.length, Driver: 'overlay2', DockerRootDir: '/var/lib/docker', Swarm: { LocalNodeState: 'inactive' } };
+    if (d === '/containers/json') return s.pi.map(summary);
+    const st = /^\/containers\/([^/]+)\/stats$/.exec(d);
+    const one = st && s.pi.find((x) => x.id === st[1] || x.id.startsWith(st[1]));
+    if (one) return stats(one, PI);
+  }
   const c = (id: string) => {
-    const found = s.containers.find((x) => x.id === id || x.id.startsWith(id) || x.name === id);
+    const found = [...s.containers, ...s.pi].find((x) => x.id === id || x.id.startsWith(id) || x.name === id);
     if (!found) throw new NotFound('No such container');
     return found;
   };

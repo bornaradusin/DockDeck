@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { BlurView } from 'expo-blur';
 import { Tabs } from 'expo-router/tabs';
 import { ColorValue, Platform, StyleSheet } from 'react-native';
+import { useEnvironments } from '../../ui/Header';
 import { IconName } from '../../ui/kit';
 import { usePalette } from '../../ui/theme';
 
@@ -12,6 +13,8 @@ const tab = (icon: IconName, active: IconName) =>
 
 export default function TabsLayout() {
   const p = usePalette();
+  // The Hosts tab only when there is more than one environment to compare.
+  const several = (useEnvironments().data?.length ?? 0) > 1;
   return (
     <Tabs
       screenOptions={{
@@ -32,6 +35,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="containers" options={{ title: 'Containers', tabBarIcon: tab('cube-outline', 'cube') }} />
       <Tabs.Screen name="stacks" options={{ title: 'Stacks', tabBarIcon: tab('layers-outline', 'layers') }} />
       <Tabs.Screen name="resources" options={{ title: 'Resources', tabBarIcon: tab('albums-outline', 'albums') }} />
+      <Tabs.Screen name="hosts" options={{ title: 'Hosts', href: several ? undefined : null, tabBarIcon: tab('server-outline', 'server') }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: tab('settings-outline', 'settings') }} />
     </Tabs>
   );
