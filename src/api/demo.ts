@@ -257,13 +257,28 @@ function stats(c: Live): ContainerStats {
   };
 }
 
+// A log line: mostly the container's own messages, mixed with requests and housekeeping that
+// change from line to line, so a log reads like a real one.
+const paths = ['/api/health', '/api/v1/status', '/', '/api/queue', '/api/system/status', '/metrics', '/api/items?limit=50', '/socket.io/'];
+function line(c: Live, n: number) {
+  const r = (k: number) => Math.abs(Math.sin(n * 12.9898 + c.name.length * 78.233 + k) * 43758.5453) % 1;
+  const pick = r(1);
+  if (pick < 0.45) return c.log[Math.floor(r(2) * c.log.length)];
+  if (pick < 0.8) {
+    const code = r(3) < 0.93 ? 200 : r(4) < 0.5 ? 304 : 404;
+    return `[INFO] ${r(5) < 0.8 ? 'GET' : 'POST'} ${paths[Math.floor(r(6) * paths.length)]} ${code} ${Math.round(2 + r(7) * 180)}ms`;
+  }
+  if (pick < 0.92) return `[DEBUG] Scheduled job "${['cleanup', 'refresh', 'backup', 'sync'][Math.floor(r(8) * 4)]}" finished in ${(r(9) * 4).toFixed(2)}s`;
+  return `[WARN] Slow response from upstream (${Math.round(900 + r(10) * 2400)}ms), retrying`;
+}
+
 function logs(c: Live, since?: number) {
   const lines: string[] = [];
   const start = since ? since : now() - 3600;
-  const count = since ? (c.state === 'running' && Math.random() < 0.5 ? 1 : 0) : 60;
+  const count = since ? (c.state === 'running' && Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 2) : 0) : 120;
   for (let i = 0; i < count; i++) {
     const t = since ? now() : start + Math.round((i / count) * 3590);
-    lines.push(`${new Date(t * 1000).toISOString()} ${c.log[i % c.log.length]}`);
+    lines.push(`${new Date(t * 1000).toISOString()} ${line(c, since ? t + i : i)}`);
   }
   return lines.join('\n') + (lines.length ? '\n' : '');
 }

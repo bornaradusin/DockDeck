@@ -40,7 +40,21 @@ export function AreaChart({ values, max, color, height = 70 }: { values: number[
 }
 
 /** A ring showing a share, with the number in the middle. */
-export function Ring({ value, size = 76, stroke = 8, color, label }: { value: number; size?: number; stroke?: number; color?: string; label?: string }) {
+export function Ring({
+  value,
+  size = 76,
+  stroke = 8,
+  color,
+  label,
+  labelSize = 15,
+}: {
+  value: number;
+  size?: number;
+  stroke?: number;
+  color?: string;
+  label?: string;
+  labelSize?: number;
+}) {
   const p = usePalette();
   const c = color ?? p.accent;
   const r = (size - stroke) / 2;
@@ -58,7 +72,7 @@ export function Ring({ value, size = 76, stroke = 8, color, label }: { value: nu
         <Path d={arc(0, 99.99)} stroke={p.dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)'} strokeWidth={stroke} fill="none" />
         {v > 0.2 && <Path d={arc(0, Math.min(v, 99.99))} stroke={c} strokeWidth={stroke} fill="none" strokeLinecap="round" />}
       </Svg>
-      <T size={15} weight="800">
+      <T size={labelSize} weight="800">
         {label ?? `${Math.round(v)}%`}
       </T>
     </View>

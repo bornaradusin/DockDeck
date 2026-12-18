@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
 import { useApi } from '../../api/hooks';
+import { busiest, totalUsage, useUsage } from '../../api/usage';
 import { isKubernetes } from '../../api/types';
 import { bytes, dateTime } from '../../lib/format';
 import { useActiveServer } from '../../store/servers';
@@ -19,6 +20,7 @@ export default function Home() {
   const df = useApi(['df'], (api, id) => api.diskUsage(id), { enabled: docker, interval: 120000 });
   const containers = useApi(['containers'], (api, id) => api.containers(id), { live: true, enabled: docker });
   const version = useApi(['status'], (api) => api.status(), { needsEnv: false });
+  const usage = useUsage(containers.data, docker);
 
   if (!server) return <Empty title="No server" message="Add your Portainer server in Settings." />;
 
@@ -113,6 +115,19 @@ export default function Home() {
               </Card>
             )}
 
+            {info.data && running > 0 && (
+              <>
+                <SectionTitle title="Usage" />
+                <UsageCard
+                  usage={usage.data}
+                  loading={usage.isLoading}
+                  cores={info.data.NCPU}
+                  memTotal={info.data.MemTotal}
+                  top={busiest(usage.data, list)}
+                />
+              </>
+            )}
+
             {unhealthy > 0 && (
               <>
                 <SectionTitle title="Needs attention" />
@@ -169,5 +184,59 @@ export default function Home() {
         </T>
       </Screen>
     </View>
+  );
+}
+
+/** The containers' CPU and memory together, as parts of the host, and the busiest of them. */
+function UsageCard({
+  usage,
+  loading,
+  cores,
+  memTotal,
+  top,
+}: {
+  usage: Parameters<typeof totalUsage>[0];
+  loading: boolean;
+  cores: number;
+  memTotal: number;
+  top: ReturnType<typeof busiest>;
+}) {
+  const p = usePalette();
+  const t = totalUsage(usage, cores, memTotal);
+  const tone = (v: number) => (v >= 90 ? p.red : v >= 70 ? p.amber : undefined);
+  return (
+    <Card delay={140} style={{ gap: 16 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
+        <View style={{ alignItems: 'center', gap: 8 }}>
+          <Ring value={usage ? t.cpuOfHost : 0} size={96} stroke={10} color={tone(t.cpuOfHost) ?? p.accent} label={usage ? `${Math.round(t.cpuOfHost)}%` : '…'} labelSize={20} />
+          <T weight="700">CPU</T>
+          <T size={12} dim>
+            {usage ? `${t.coresUsed.toFixed(1)} of ${cores} cores` : loading ? 'Measuring…' : '–'}
+          </T>
+        </View>
+        <View style={{ alignItems: 'center', gap: 8 }}>
+          <Ring value={usage ? t.memoryOfHost : 0} size={96} stroke={10} color={tone(t.memoryOfHost) ?? p.green} label={usage ? `${Math.round(t.memoryOfHost)}%` : '…'} labelSize={20} />
+          <T weight="700">Memory</T>
+          <T size={12} dim>
+            {usage ? `${bytes(t.memory)} of ${bytes(memTotal)}` : loading ? 'Measuring…' : '–'}
+          </T>
+        </View>
+      </View>
+      {top.length > 0 && (
+        <View>
+          {top.map((c, i) => (
+            <Row
+              key={c.id}
+              last={i === top.length - 1}
+              title={c.name}
+              subtitle={`${c.cpu.toFixed(1)}% CPU · ${bytes(c.memory)}`}
+              left={<Ring value={Math.min(100, c.cpu / Math.max(1, cores))} size={36} stroke={4} label="" />}
+              chevron
+              onPress={() => router.push(`/container/${c.id}`)}
+            />
+          ))}
+        </View>
+      )}
+    </Card>
   );
 }

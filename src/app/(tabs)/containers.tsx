@@ -2,6 +2,9 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, SectionList, View } from 'react-native';
 import { useApi } from '../../api/hooks';
+import { useUsage } from '../../api/usage';
+import { Ring } from '../../ui/Chart';
+import { bytes } from '../../lib/format';
 import { containerName } from '../../api/portainer';
 import { ContainerSummary } from '../../api/types';
 import { stateTone, useContainerActions } from '../../lib/containerActions';
@@ -20,6 +23,9 @@ function ports(c: ContainerSummary): string {
 export default function Containers() {
   const p = usePalette();
   const q = useApi(['containers'], (api, env) => api.containers(env), { live: true });
+  const info = useApi(['info'], (api, env) => api.info(env));
+  const usage = useUsage(q.data);
+  const cores = info.data?.NCPU ?? 1;
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [grouped, setGrouped] = useState(true);
@@ -96,6 +102,7 @@ export default function Containers() {
           renderItem={({ item: c, index }) => {
             const tone = stateTone(c);
             const pt = ports(c);
+            const u = usage.data?.[c.Id];
             return (
               <Card
                 delay={index * 25}
@@ -112,12 +119,30 @@ export default function Containers() {
                 <T size={13} dim lines={1} mono>
                   {c.Image}
                 </T>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <Badge label={c.Status} tone={tone} />
-                  {!!pt && (
-                    <T size={12} faint mono>
-                      {pt}
-                    </T>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <Badge label={c.Status} tone={tone} />
+                    {!!pt && (
+                      <T size={12} faint mono>
+                        {pt}
+                      </T>
+                    )}
+                  </View>
+                  {u && (
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={{ alignItems: 'center' }}>
+                        <Ring value={Math.min(100, u.cpu / cores)} size={40} stroke={4} label={`${Math.round(u.cpu)}`} labelSize={11} />
+                        <T size={10} faint>
+                          CPU %
+                        </T>
+                      </View>
+                      <View style={{ alignItems: 'center' }}>
+                        <Ring value={u.limit ? (u.memory / u.limit) * 100 : 0} size={40} stroke={4} color={p.green} label={bytes(u.memory, u.memory >= 1024 ** 3 ? 1 : 0).replace(' ', '')} labelSize={9} />
+                        <T size={10} faint>
+                          RAM
+                        </T>
+                      </View>
+                    </View>
                   )}
                 </View>
               </Card>
