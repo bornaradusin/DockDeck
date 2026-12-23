@@ -1,0 +1,45 @@
+name: Keep build caches
+
+# GitHub deletes caches nobody has used for 7 days, and builds come only now and then: restoring
+# them once a week keeps the next build as fast as the last. Paths must match build.yml exactly,
+# and the jobs keep build.yml's names, which Gradle's cache keys carry.
+on:
+  schedule:
+    - cron: '29 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: keepalive
+          restore-keys: ccache-android-
+
+  ios:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: keepalive
+          restore-keys: ccache-ios-

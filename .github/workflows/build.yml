@@ -222,3 +222,26 @@ jobs:
             gh release create "v$VERSION" DockDeck-* SHA256SUMS.txt --target "$GITHUB_SHA" \
               --title "DockDeck $VERSION" --notes-file ../notes.md --latest
           fi
+
+  caches:
+    # GitHub keeps 10 GB of caches a repository, and each build leaves a new compiler cache and
+    # Gradle home (their keys are the run's and the commit's): only the newest of each kind, the
+    # ones this build used, are kept.
+    needs: [android, ios]
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.ios.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Keep only the newest cache of each kind
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for kind in ccache-android- ccache-ios- node-cache-Linux-x64-npm- node-cache-macOS-x64-npm- \
+              gradle-home-v1 gradle-dependencies-v1- gradle-transforms-v1- gradle-groovy-dsl-v1- gradle-kotlin-dsl-v1- \
+              gradle-instrumented-jars-v1- gradle-generated-gradle-jars-v1- gradle-wrapper-zips-v1-; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$kind&sort=last_accessed_at&direction=desc&per_page=100" \
+              --jq '.actions_caches[1:][].id' | while read -r id; do
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" > /dev/null && echo "deleted old $kind cache $id"
+              done
+          done
