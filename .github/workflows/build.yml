@@ -170,10 +170,17 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -version
-          # Xcode runs the compiler without this job's environment, so CCACHE_* variables never reach
-          # it: the settings go in the config file React Native's ccache wrapper itself reads.
+          # Xcode runs the compiler without this job's environment, and without the CCACHE_BINARY build
+          # setting React Native's ccache wrappers read, so they ran plain clang: the wrappers are written
+          # again with ccache's path and its settings in them.
           CONF="$PWD/node_modules/react-native/scripts/xcode/ccache.conf"
           printf 'cache_dir = %s\nbase_dir = %s\ncompiler_check = content\nmax_size = 2G\n' "$RUNNER_TEMP/ccache" "$GITHUB_WORKSPACE" >> "$CONF"
+          if ccache_bin=$(command -v ccache); then
+            for c in clang clang++; do
+              printf '#!/bin/sh\nexport CCACHE_CONFIGPATH=%s\nexec %s %s "$@"\n' "$CONF" "$ccache_bin" "$c" \
+                > "$PWD/node_modules/react-native/scripts/xcode/ccache-$c.sh"
+            done
+          fi
           npx expo prebuild --platform ios --clean
           WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
           SCHEME=$(basename "$WORKSPACE" .xcworkspace)
