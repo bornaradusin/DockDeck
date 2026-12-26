@@ -11,6 +11,7 @@ Your [Portainer](https://www.portainer.io) servers on your phone: a fast, modern
 </p>
 
 No Portainer at hand? Tap **Try the demo** on the welcome screen: a made-up home lab on the phone, nothing sent anywhere. The pictures above are from it.
+
 <p align="right">
   <a href="https://www.buymeacoffee.com/bornaradusin">
     <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" width="140">
